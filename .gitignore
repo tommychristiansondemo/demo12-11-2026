@@ -1,0 +1,37 @@
+# ---- secrets / credentials (never commit) ----
+.origin_secret
+*.env
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*secret*
+!*secret*.py
+!*secret*.yaml
+*token*.json
+.secrets/
+.aws/
+credentials
+*.tfvars
+
+# ---- build artifacts ----
+build/
+dist/
+*.zip
+code.zip
+
+# ---- python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ---- editor / OS / tool state ----
+.idea/
+.vscode/
+.DS_Store
+.claude/
+*.log
+*.bak
+*.out
