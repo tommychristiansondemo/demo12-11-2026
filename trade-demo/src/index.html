@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live Trade Desk</title>
+<style>
+:root{--bg:#f6f5f1;--panel:#fff;--ink:#1c1b19;--mute:#6d6a62;--line:#e4e1d8;--accent:#0b6b4f;--accent-ink:#fff;
+--bad:#b3261e;--warn:#8a5a00;--warnbg:#fff4d6;--ok-bg:#e3f3ec;--chip:#efece3}
+@media (prefers-color-scheme:dark){:root{--bg:#121413;--panel:#1b1e1c;--ink:#ece9e1;--mute:#9a978d;--line:#2d312e;
+--accent:#43c59a;--accent-ink:#06261b;--bad:#ff8a80;--warn:#ffcf70;--warnbg:#3a2f12;--ok-bg:#15332a;--chip:#262a27}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 56px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;margin-bottom:14px}
+h1{margin:0;font-size:26px;letter-spacing:-.02em}
+.sub{color:var(--mute);font-size:13px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:var(--chip);border-radius:999px;padding:4px 11px;font-size:12.5px;white-space:nowrap}
+.chip.demo{background:var(--warnbg);color:var(--warn);font-weight:600}
+.chip.live{background:var(--bad);color:#fff;font-weight:600}
+.banner{border-radius:10px;padding:10px 14px;margin:0 0 14px;background:var(--warnbg);color:var(--warn);font-size:14px}
+.banner.ok{background:var(--ok-bg);color:var(--accent)}
+.meter{height:8px;background:var(--chip);border-radius:6px;overflow:hidden;margin-top:6px}
+.meter>i{display:block;height:100%;background:var(--accent)}
+.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:18px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.panel h2{margin:0 0 4px;font-size:16px}
+.panel .hint{color:var(--mute);font-size:12.5px;margin:0 0 12px}
+.rec{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:30px 1fr auto;gap:4px 12px;align-items:start}
+.rec:first-of-type{border-top:0}
+.rank{font-weight:700;color:var(--mute);font-size:18px;padding-top:2px}
+.sym{font-weight:700;font-size:17px}
+.px{color:var(--mute);font-size:13px;margin-left:8px;font-variant-numeric:tabular-nums}
+.thesis{font-size:13.5px;margin:3px 0 5px}
+.stats{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{font-size:12px;background:var(--chip);border-radius:6px;padding:2px 7px;margin-left:8px;font-weight:600}
+.btns{display:flex;flex-direction:column;gap:6px}
+button{font:inherit;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 14px;cursor:pointer}
+button.acc{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.5;cursor:wait}
+button.sm{padding:3px 10px;font-size:12.5px}
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:600;color:var(--mute);font-size:12px;padding:4px 6px 6px 0}
+td{padding:6px 6px 6px 0;border-top:1px solid var(--line)}
+.st{font-size:11.5px;font-weight:700;border-radius:5px;padding:2px 7px;background:var(--chip)}
+.st.OPEN{background:var(--warnbg);color:var(--warn)}.st.FILLED{background:var(--ok-bg);color:var(--accent)}
+.st.CANCELED,.st.REJECTED,.st.EXPIRED,.st.FAILED{color:var(--mute)}
+.empty{color:var(--mute);font-size:13.5px;padding:8px 0}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);max-width:min(560px,92vw);background:var(--ink);color:var(--bg);
+padding:12px 16px;border-radius:12px;font-size:14px;display:none;box-shadow:0 8px 30px rgba(0,0,0,.25);z-index:9}
+#toast.err{background:var(--bad);color:#fff}
+.rj{display:flex;flex-wrap:wrap;gap:6px}
+footer{color:var(--mute);font-size:12px;margin-top:22px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Live Trade Desk</h1>
+      <div class="sub">Real Schwab market data &middot; AI-ranked ideas &middot; your clicks place real orders</div>
+    </div>
+    <div class="chips" id="chips"></div>
+  </header>
+  <div id="banner"></div>
+  <div class="panel" style="margin-bottom:18px">
+    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
+      <b>Class budget</b><span id="budgettxt" class="sub"></span>
+    </div>
+    <div class="meter"><i id="meterbar" style="width:0"></i></div>
+    <div class="sub" id="mview" style="margin-top:10px"></div>
+  </div>
+  <div class="grid">
+    <section class="panel">
+      <h2>Top 10 buying opportunities</h2>
+      <p class="hint">Ranked for a profitable sale by Friday. Accept places a real 1-share limit order. Reject swaps in the next idea for everyone.</p>
+      <div id="recs"></div>
+    </section>
+    <div style="display:grid;gap:18px;align-content:start">
+      <section class="panel">
+        <h2>Orders</h2>
+        <p class="hint">Updates every minute. Open orders can be canceled by anyone.</p>
+        <div id="orders"></div>
+      </section>
+      <section class="panel">
+        <h2>Rejected</h2>
+        <p class="hint">Ideas a student passed on.</p>
+        <div id="rejected" class="rj"></div>
+      </section>
+    </div>
+  </div>
+  <footer>Educational demo using a small real brokerage account. Not investment advice; any trade can lose money. Rankings are produced by a quantitative screen plus an AI model and can be wrong.</footer>
+</div>
+<div id="toast"></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+function el(tag,props,...kids){const e=document.createElement(tag);
+  for(const k in (props||{})){if(k==="class")e.className=props[k];else if(k.startsWith("on"))e.addEventListener(k.slice(2),props[k]);else e.setAttribute(k,props[k]);}
+  for(const c of kids){if(c==null)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}return e;}
+const money=n=>"$"+Number(n).toFixed(2);
+const pct=n=>(n>0?"+":"")+Number(n).toFixed(1)+"%";
+let toastT;
+function toast(msg,err){const t=$("toast");t.textContent=msg;t.className=err?"err":"";t.style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>t.style.display="none",err?9000:4500);}
+function ago(ts){if(!ts)return "never";const s=Math.max(0,Math.round(Date.now()/1000-ts));return s<90?s+"s ago":Math.round(s/60)+" min ago";}
+
+async function call(path,body){
+  const r=await fetch(path,{method:body?"POST":"GET",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
+  let j={};try{j=await r.json();}catch(e){}
+  return {status:r.status,j};
+}
+async function act(path,body,btns){
+  btns.forEach(b=>b.disabled=true);
+  try{const {status,j}=await call(path,body);
+    toast(j.message||(status===200?"Done.":"Request failed."),status!==200);
+  }catch(e){toast("Network problem. Nothing was submitted - please refresh.",true);}
+  await load();
+}
+function render(s){
+  const chips=$("chips");chips.replaceChildren(
+    el("span",{class:"chip "+(s.mode==="live"?"live":"demo")},s.mode==="live"?"LIVE PRICING":"DEMO MODE"),
+    el("span",{class:"chip"},s.market_open===true?"Market open":s.market_open===false?"Market closed":"Market ?"),
+    el("span",{class:"chip"},"Updated "+ago(s.updated_at)));
+  const b=$("banner");b.replaceChildren();
+  if(s.scan_error)b.append(el("div",{class:"banner"},s.scan_error+" - recommendations may be stale."));
+  if(!s.orders_enabled)b.append(el("div",{class:"banner"},"Trading is paused by the instructor."));
+  if(s.mode==="demo")b.append(el("div",{class:"banner ok"},"Demo mode: every order is priced "+Math.round(s.demo_discount*100)+"% below the suggested price so it should sit Open instead of filling."));
+  if(s.universe&&s.universe[0]!=null&&s.universe[0]<s.universe[1])b.append(el("div",{class:"banner"},"Still loading price history: "+s.universe[0]+" of "+s.universe[1]+" stocks analyzed."));
+  const bd=s.budget;$("budgettxt").textContent=money(bd.committed)+" committed of "+money(bd.total)+" - "+money(bd.remaining)+" remaining";
+  $("meterbar").style.width=Math.min(100,100*bd.committed/bd.total)+"%";
+  $("mview").textContent=s.market_view?("AI market view: "+s.market_view):"";
+  const recs=$("recs");recs.replaceChildren();
+  if(!s.top.length)recs.append(el("div",{class:"empty"},"No recommendations yet - the first scan runs within a minute of authorization."));
+  for(const r of s.top){
+    const a=el("button",{class:"acc"},"Accept"),x=el("button",{},"Reject");
+    a.addEventListener("click",()=>act("/api/accept",{symbol:r.symbol},[a,x]));
+    x.addEventListener("click",()=>act("/api/reject",{symbol:r.symbol},[a,x]));
+    recs.append(el("div",{class:"rec"},
+      el("div",{class:"rank"},r.rank),
+      el("div",{},
+        el("div",{},el("span",{class:"sym"},r.symbol),el("span",{class:"px"},money(r.price)+" last / limit "+money(r.limit)),el("span",{class:"score"},"score "+r.score)),
+        el("div",{class:"thesis"},r.thesis),
+        el("div",{class:"stats"},el("span",{},"day "+pct(r.day_chg)),el("span",{},"5d "+pct(r.ret5)),el("span",{},"20d "+pct(r.ret20)),el("span",{},"RSI "+r.rsi),el("span",{},"range "+r.atr_pct+"%/day"))),
+      el("div",{class:"btns"},a,x)));
+  }
+  const o=$("orders");o.replaceChildren();
+  if(!s.orders.length)o.append(el("div",{class:"empty"},"No orders yet."));
+  else{const t=el("table",{},el("thead",{},el("tr",{},el("th",{},"Stock"),el("th",{},"Limit"),el("th",{},"Status"),el("th",{}," "))),el("tbody"));
+    for(const d of s.orders){
+      let cell=null;
+      if(d.status==="OPEN"&&d.order_id){const c=el("button",{class:"sm"},"Cancel");c.addEventListener("click",()=>act("/api/cancel",{order_id:d.order_id},[c]));cell=c;}
+      const label=d.status==="FILLED"?"EXECUTED":d.status;
+      t.tBodies[0].append(el("tr",{},el("td",{},"BUY "+d.qty+" "+d.symbol),el("td",{},money(d.limit)+(d.fill_price?" (filled "+money(d.fill_price)+")":"")),el("td",{},el("span",{class:"st "+d.status},label)),el("td",{},cell)));
+    }o.append(t);}
+  const rj=$("rejected");rj.replaceChildren();
+  if(!s.rejected.length)rj.append(el("div",{class:"empty"},"None yet."));
+  for(const d of s.rejected)rj.append(el("span",{class:"chip"},d.symbol));
+}
+async function load(){
+  try{const {status,j}=await call("/api/state");if(status===200&&j.ok)render(j);}catch(e){}
+}
+load();setInterval(load,15000);
+</script>
+</body>
+</html>

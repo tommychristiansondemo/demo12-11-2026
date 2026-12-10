@@ -1,0 +1,133 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: trade-demo regional stack (us-west-2) - table, least-privilege roles, scanner + API lambdas, HTTP API
+Parameters:
+  OriginSecret: {Type: String, NoEcho: true}
+  ModelProfileId: {Type: String, Default: "us.anthropic.claude-haiku-4-5-20251001-v1:0"}
+  FoundationModelId: {Type: String, Default: "anthropic.claude-haiku-4-5-20251001-v1:0"}
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    Properties:
+      TableName: trade-demo
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}, {AttributeName: sk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}, {AttributeName: sk, KeyType: RANGE}]
+      TimeToLiveSpecification: {AttributeName: ttl, Enabled: true}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+
+  ScannerLogs: {Type: "AWS::Logs::LogGroup", Properties: {LogGroupName: /aws/lambda/trade-demo-scanner, RetentionInDays: 30}}
+  ApiLogs: {Type: "AWS::Logs::LogGroup", Properties: {LogGroupName: /aws/lambda/trade-demo-api, RetentionInDays: 30}}
+
+  # ---- Role used by the once-a-minute scanner: Schwab secrets, the table, ONE Bedrock model, its own logs.
+  ScannerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: trade-demo-scanner-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: "sts:AssumeRole"}]
+      Policies:
+        - PolicyName: scanner
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Sid: Logs, Effect: Allow, Action: ["logs:CreateLogStream", "logs:PutLogEvents"],
+                 Resource: !Sub "${ScannerLogs.Arn}:*"}
+              - {Sid: SchwabSecrets, Effect: Allow, Action: ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"],
+                 Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:trade-demo/schwab-*"}
+              - {Sid: Table, Effect: Allow,
+                 Action: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:Query"],
+                 Resource: !GetAtt Table.Arn}
+              - Sid: OneBedrockModel
+                Effect: Allow
+                Action: ["bedrock:InvokeModel"]
+                Resource:
+                  - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelProfileId}"
+                  - !Sub "arn:aws:bedrock:*::foundation-model/${FoundationModelId}"
+
+  # ---- Role used by the public API: Schwab secrets + table + its own logs. NO Bedrock.
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: trade-demo-api-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: "sts:AssumeRole"}]
+      Policies:
+        - PolicyName: api
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Sid: Logs, Effect: Allow, Action: ["logs:CreateLogStream", "logs:PutLogEvents"],
+                 Resource: !Sub "${ApiLogs.Arn}:*"}
+              - {Sid: SchwabSecrets, Effect: Allow, Action: ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"],
+                 Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:trade-demo/schwab-*"}
+              - {Sid: Table, Effect: Allow,
+                 Action: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:Query"],
+                 Resource: !GetAtt Table.Arn}
+
+  ScannerFn:
+    Type: AWS::Lambda::Function
+    DependsOn: ScannerLogs
+    Properties:
+      FunctionName: trade-demo-scanner
+      Runtime: python3.12
+      Handler: scanner.handler
+      Role: !GetAtt ScannerRole.Arn
+      Timeout: 55
+      MemorySize: 512
+      Environment: {Variables: {TABLE: !Ref Table, SECRET_PREFIX: trade-demo, MODEL_ID: !Ref ModelProfileId}}
+      Code: {ZipFile: "def handler(e, c):\n    return {}\n"}
+
+  ApiFn:
+    Type: AWS::Lambda::Function
+    DependsOn: ApiLogs
+    Properties:
+      FunctionName: trade-demo-api
+      Runtime: python3.12
+      Handler: api.handler
+      Role: !GetAtt ApiRole.Arn
+      Timeout: 29
+      MemorySize: 256
+      Environment: {Variables: {TABLE: !Ref Table, SECRET_PREFIX: trade-demo, ORIGIN_SECRET: !Ref OriginSecret}}
+      Code: {ZipFile: "def handler(e, c):\n    return {}\n"}
+
+  ScanSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: trade-demo-every-minute
+      ScheduleExpression: rate(1 minute)
+      State: ENABLED
+      Targets: [{Id: scanner, Arn: !GetAtt ScannerFn.Arn}]
+  ScanPermission:
+    Type: AWS::Lambda::Permission
+    Properties: {FunctionName: !Ref ScannerFn, Action: "lambda:InvokeFunction", Principal: events.amazonaws.com,
+                 SourceArn: !GetAtt ScanSchedule.Arn}
+
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties: {Name: trade-demo, ProtocolType: HTTP}
+  ApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ApiFn.Arn
+      PayloadFormatVersion: "2.0"
+  ApiRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: {ApiId: !Ref HttpApi, RouteKey: "$default", Target: !Sub "integrations/${ApiIntegration}"}
+  ApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings: {ThrottlingBurstLimit: 100, ThrottlingRateLimit: 50}
+  ApiInvoke:
+    Type: AWS::Lambda::Permission
+    Properties: {FunctionName: !Ref ApiFn, Action: "lambda:InvokeFunction", Principal: apigateway.amazonaws.com,
+                 SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*"}
+Outputs:
+  ApiDomain: {Value: !Sub "${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"}
